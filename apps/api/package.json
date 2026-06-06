@@ -1,0 +1,10 @@
+{
+  "name": "@trace/api",
+  "private": true,
+  "scripts": {
+    "dev": "go run ./cmd/trace-api",
+    "test": "go test ./...",
+    "lint": "go vet ./...",
+    "typecheck": "go test ./..."
+  }
+}
