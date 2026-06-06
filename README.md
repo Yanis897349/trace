@@ -75,3 +75,7 @@ The API runs on `http://localhost:8080`, the web app runs on `http://localhost:3
 ## Scope notes
 
 Trace supports selectable-text PDFs. OCR for scanned documents is intentionally out of scope.
+
+## License
+
+MIT

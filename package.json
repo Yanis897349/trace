@@ -1,6 +1,7 @@
 {
   "name": "trace",
   "private": true,
+  "license": "MIT",
   "packageManager": "pnpm@9.15.4",
   "scripts": {
     "dev": "pnpm --parallel --filter @trace/api --filter @trace/web dev",
