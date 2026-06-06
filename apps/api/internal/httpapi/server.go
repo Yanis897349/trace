@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/Yanis897349/trace/apps/api/internal/config"
+	"github.com/Yanis897349/trace/apps/api/internal/core"
 	"github.com/Yanis897349/trace/apps/api/internal/eval"
 	"github.com/Yanis897349/trace/apps/api/internal/ingest"
 	"github.com/Yanis897349/trace/apps/api/internal/provider"
@@ -80,7 +81,10 @@ func statusFor(err error) int {
 	if errors.Is(err, store.ErrNotFound) {
 		return http.StatusNotFound
 	}
-	return http.StatusBadRequest
+	if errors.Is(err, core.ErrInvalidInput) {
+		return http.StatusBadRequest
+	}
+	return http.StatusInternalServerError
 }
 
 func cors(next http.Handler) http.Handler {

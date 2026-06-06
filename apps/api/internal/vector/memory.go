@@ -59,12 +59,16 @@ func (m *Memory) Search(_ context.Context, query []float32, opts SearchOptions) 
 	return results, nil
 }
 
-func (m *Memory) DeleteDocument(_ context.Context, documentID string) error {
+func (m *Memory) DeleteDocument(ctx context.Context, documentID string) error {
+	return m.DeleteDocumentStrategy(ctx, documentID, "")
+}
+
+func (m *Memory) DeleteDocumentStrategy(_ context.Context, documentID string, strategy string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	next := m.points[:0]
 	for _, point := range m.points {
-		if point.Payload["document_id"] != documentID {
+		if point.Payload["document_id"] != documentID || (strategy != "" && point.Payload["strategy"] != strategy) {
 			next = append(next, point)
 		}
 	}

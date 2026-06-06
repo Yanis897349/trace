@@ -28,7 +28,7 @@ type AskRequest struct {
 func (s Service) Ask(ctx context.Context, req AskRequest) (core.QuestionRun, error) {
 	start := time.Now()
 	if strings.TrimSpace(req.Question) == "" {
-		return core.QuestionRun{}, fmt.Errorf("question is required")
+		return core.QuestionRun{}, core.InvalidInput("question is required")
 	}
 	if req.TopK <= 0 {
 		req.TopK = 5

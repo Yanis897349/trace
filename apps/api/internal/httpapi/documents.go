@@ -64,7 +64,10 @@ func (s *Server) deleteDocument(w http.ResponseWriter, r *http.Request) {
 		writeError(w, statusFor(err), err)
 		return
 	}
-	_ = s.ingest.Vector.DeleteDocument(r.Context(), id)
+	if err := s.ingest.Vector.DeleteDocument(r.Context(), id); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
 	if err := s.store.DeleteDocument(r.Context(), id); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return

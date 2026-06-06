@@ -134,8 +134,15 @@ export function Workbench() {
 
   function handleDelete(id: string) {
     startTransition(async () => {
-      await deleteDocument(id);
-      await refresh();
+      try {
+        await deleteDocument(id);
+        await refresh();
+      } catch (error) {
+        setState((current) => ({
+          ...current,
+          error: error instanceof Error ? error.message : "Delete failed",
+        }));
+      }
     });
   }
 

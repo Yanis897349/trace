@@ -33,11 +33,11 @@ type UploadRequest struct {
 
 func (s Service) Upload(ctx context.Context, req UploadRequest) (core.Document, error) {
 	if req.File == nil || req.Header == nil {
-		return core.Document{}, fmt.Errorf("file is required")
+		return core.Document{}, core.InvalidInput("file is required")
 	}
 	ext := strings.ToLower(filepath.Ext(req.Header.Filename))
 	if ext != ".pdf" && ext != ".md" && ext != ".markdown" && ext != ".txt" {
-		return core.Document{}, fmt.Errorf("unsupported file type %s", ext)
+		return core.Document{}, core.InvalidInput(fmt.Sprintf("unsupported file type %s", ext))
 	}
 	if req.Strategy == "" {
 		req.Strategy = core.ChunkingMarkdown
@@ -63,6 +63,13 @@ func (s Service) Upload(ctx context.Context, req UploadRequest) (core.Document, 
 	existing, err := s.Store.FindDocumentByHash(ctx, fileHash)
 	if err == nil {
 		_ = os.Remove(path)
+		count, err := s.Store.CountChunksByStrategy(ctx, existing.ID, req.Strategy)
+		if err != nil {
+			return core.Document{}, err
+		}
+		if existing.Status != core.DocumentComplete || count == 0 {
+			return s.Process(ctx, existing.ID, req.Strategy)
+		}
 		return existing, nil
 	}
 	if !errors.Is(err, store.ErrNotFound) {
@@ -96,7 +103,7 @@ func (s Service) Process(ctx context.Context, documentID string, strategy core.C
 	}
 	chunks := Chunk(doc.ID, text, ChunkOptions{Strategy: strategy, Size: 220, Overlap: 40})
 	if len(chunks) == 0 {
-		err := fmt.Errorf("no chunks produced")
+		err := core.InvalidInput("no chunks produced")
 		_ = s.Store.UpdateDocumentStatus(ctx, doc.ID, core.DocumentFailed, err.Error(), 0)
 		return core.Document{}, err
 	}
@@ -111,9 +118,6 @@ func (s Service) Process(ctx context.Context, documentID string, strategy core.C
 	}
 	if err := s.Vector.Ensure(ctx); err != nil {
 		_ = s.Store.UpdateDocumentStatus(ctx, doc.ID, core.DocumentFailed, err.Error(), 0)
-		return core.Document{}, err
-	}
-	if err := s.Store.ReplaceChunks(ctx, doc.ID, chunks); err != nil {
 		return core.Document{}, err
 	}
 	points := make([]vector.Point, 0, len(chunks))
@@ -131,11 +135,21 @@ func (s Service) Process(ctx context.Context, documentID string, strategy core.C
 			},
 		})
 	}
+	if err := s.Vector.DeleteDocumentStrategy(ctx, doc.ID, string(strategy)); err != nil {
+		_ = s.Store.UpdateDocumentStatus(ctx, doc.ID, core.DocumentFailed, err.Error(), 0)
+		return core.Document{}, err
+	}
 	if err := s.Vector.Upsert(ctx, points); err != nil {
 		_ = s.Store.UpdateDocumentStatus(ctx, doc.ID, core.DocumentFailed, err.Error(), len(chunks))
 		return core.Document{}, err
 	}
-	if err := s.Store.UpdateDocumentStatus(ctx, doc.ID, core.DocumentComplete, "", len(chunks)); err != nil {
+	totalChunks, err := s.Store.ReplaceChunks(ctx, doc.ID, strategy, chunks)
+	if err != nil {
+		_ = s.Vector.DeleteDocumentStrategy(ctx, doc.ID, string(strategy))
+		_ = s.Store.UpdateDocumentStatus(ctx, doc.ID, core.DocumentFailed, err.Error(), 0)
+		return core.Document{}, err
+	}
+	if err := s.Store.UpdateDocumentStatus(ctx, doc.ID, core.DocumentComplete, "", totalChunks); err != nil {
 		return core.Document{}, err
 	}
 	return s.Store.GetDocument(ctx, doc.ID)

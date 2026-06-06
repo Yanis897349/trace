@@ -14,6 +14,4 @@ test:
 	pnpm test
 
 smoke:
-	cd apps/api && go test ./...
-	pnpm --filter @trace/web lint
-	pnpm --filter @trace/web typecheck
+	pnpm smoke

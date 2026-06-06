@@ -3,6 +3,7 @@ package eval
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -43,7 +44,10 @@ func (s Service) Run(ctx context.Context, datasetID string, strategy core.Chunki
 		Status:    "running",
 		CreatedAt: time.Now().UTC(),
 	}
-	run, _ = s.Store.SaveEvalRun(ctx, run)
+	run, err = s.Store.SaveEvalRun(ctx, run)
+	if err != nil {
+		return run, err
+	}
 
 	var precisionSum, faithfulnessSum, totalLatency float64
 	hallucinations := 0
@@ -51,7 +55,9 @@ func (s Service) Run(ctx context.Context, datasetID string, strategy core.Chunki
 		qr, err := s.RAG.Ask(ctx, rag.AskRequest{Question: c.Question, TopK: topK, Strategy: strategy})
 		if err != nil {
 			run.Status = "failed"
-			_, _ = s.Store.SaveEvalRun(ctx, run)
+			if _, saveErr := s.Store.SaveEvalRun(ctx, run); saveErr != nil {
+				return run, errors.Join(err, saveErr)
+			}
 			return run, err
 		}
 		precision := PrecisionAtK(qr.Citations, c.ExpectedDocumentIDs, c.ExpectedChunkIDs)

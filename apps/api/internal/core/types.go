@@ -1,6 +1,16 @@
 package core
 
-import "time"
+import (
+	"errors"
+	"fmt"
+	"time"
+)
+
+var ErrInvalidInput = errors.New("invalid input")
+
+func InvalidInput(message string) error {
+	return fmt.Errorf("%w: %s", ErrInvalidInput, message)
+}
 
 type DocumentStatus string
 

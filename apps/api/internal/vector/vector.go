@@ -25,4 +25,5 @@ type Store interface {
 	Upsert(ctx context.Context, points []Point) error
 	Search(ctx context.Context, query []float32, opts SearchOptions) ([]Result, error)
 	DeleteDocument(ctx context.Context, documentID string) error
+	DeleteDocumentStrategy(ctx context.Context, documentID string, strategy string) error
 }

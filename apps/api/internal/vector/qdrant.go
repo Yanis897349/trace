@@ -69,7 +69,15 @@ func (q *Qdrant) Search(ctx context.Context, query []float32, opts SearchOptions
 }
 
 func (q *Qdrant) DeleteDocument(ctx context.Context, documentID string) error {
-	body := map[string]any{"filter": map[string]any{"must": []map[string]any{match("document_id", documentID)}}}
+	return q.DeleteDocumentStrategy(ctx, documentID, "")
+}
+
+func (q *Qdrant) DeleteDocumentStrategy(ctx context.Context, documentID string, strategy string) error {
+	must := []map[string]any{match("document_id", documentID)}
+	if strategy != "" {
+		must = append(must, match("strategy", strategy))
+	}
+	body := map[string]any{"filter": map[string]any{"must": must}}
 	return q.do(ctx, http.MethodPost, "/collections/"+q.cfg.Collection+"/points/delete?wait=true", body, nil)
 }
 
