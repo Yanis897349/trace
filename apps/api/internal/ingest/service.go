@@ -10,7 +10,10 @@ import (
 	"mime/multipart"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/Yanis897349/trace/apps/api/internal/core"
 	"github.com/Yanis897349/trace/apps/api/internal/provider"
@@ -23,6 +26,10 @@ type Service struct {
 	Store   *store.Store
 	Models  provider.Client
 	Vector  vector.Store
+
+	// One writer owns the file, SQLite rows and vectors in this local process.
+	// Reads can still use previously committed chunks during indexing.
+	writer sync.Mutex
 }
 
 type UploadRequest struct {
@@ -31,7 +38,7 @@ type UploadRequest struct {
 	Strategy core.ChunkingStrategy
 }
 
-func (s Service) Upload(ctx context.Context, req UploadRequest) (core.Document, error) {
+func (s *Service) Upload(ctx context.Context, req UploadRequest) (core.Document, error) {
 	if req.File == nil || req.Header == nil {
 		return core.Document{}, core.InvalidInput("file is required")
 	}
@@ -39,118 +46,150 @@ func (s Service) Upload(ctx context.Context, req UploadRequest) (core.Document, 
 	if ext != ".pdf" && ext != ".md" && ext != ".markdown" && ext != ".txt" {
 		return core.Document{}, core.InvalidInput(fmt.Sprintf("unsupported file type %s", ext))
 	}
-	if req.Strategy == "" {
-		req.Strategy = core.ChunkingMarkdown
+	strategy, err := req.Strategy.Normalize()
+	if err != nil {
+		return core.Document{}, err
 	}
-	if err := os.MkdirAll(filepath.Join(s.DataDir, "uploads"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(s.DataDir, "uploads"), 0o700); err != nil {
 		return core.Document{}, err
 	}
 
 	id := core.NewID()
 	path := filepath.Join(s.DataDir, "uploads", id+ext)
-	out, err := os.Create(path)
+	out, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return core.Document{}, err
 	}
-	defer out.Close()
+	keep := false
+	defer func() {
+		if !keep {
+			_ = os.Remove(path)
+		}
+	}()
 
 	hash := sha256.New()
-	if _, err := io.Copy(io.MultiWriter(out, hash), req.File); err != nil {
+	_, copyErr := io.Copy(io.MultiWriter(out, hash), req.File)
+	if err := errors.Join(copyErr, out.Close()); err != nil {
 		return core.Document{}, err
 	}
 	fileHash := hex.EncodeToString(hash.Sum(nil))
 
-	existing, err := s.Store.FindDocumentByHash(ctx, fileHash)
-	if err == nil {
-		_ = os.Remove(path)
-		count, err := s.Store.CountChunksByStrategy(ctx, existing.ID, req.Strategy)
+	s.writer.Lock()
+	defer s.writer.Unlock()
+	doc, err := s.Store.FindDocumentByHash(ctx, fileHash)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		doc, err = s.Store.CreateDocument(ctx, core.Document{
+			ID:          id,
+			FileName:    filepath.Base(req.Header.Filename),
+			ContentType: req.Header.Header.Get("Content-Type"),
+			FileHash:    fileHash,
+			FilePath:    path,
+		})
 		if err != nil {
 			return core.Document{}, err
 		}
-		if existing.Status != core.DocumentComplete || count == 0 {
-			return s.Process(ctx, existing.ID, req.Strategy)
-		}
-		return existing, nil
-	}
-	if !errors.Is(err, store.ErrNotFound) {
+		keep = true
+	case err != nil:
 		return core.Document{}, err
+	case slices.Contains(doc.Strategies, strategy):
+		return doc, nil
 	}
-
-	doc, err := s.Store.CreateDocument(ctx, core.Document{
-		ID:          id,
-		FileName:    filepath.Base(req.Header.Filename),
-		ContentType: req.Header.Header.Get("Content-Type"),
-		FileHash:    fileHash,
-		FilePath:    path,
-	})
-	if err != nil {
-		return core.Document{}, err
-	}
-	return s.Process(ctx, doc.ID, req.Strategy)
+	return s.process(ctx, doc, strategy)
 }
 
-func (s Service) Process(ctx context.Context, documentID string, strategy core.ChunkingStrategy) (core.Document, error) {
-	doc, err := s.Store.GetDocument(ctx, documentID)
-	if err != nil {
+func (s *Service) process(ctx context.Context, doc core.Document, strategy core.ChunkingStrategy) (_ core.Document, err error) {
+	wroteVectors, committed := false, false
+	defer func() {
+		if err == nil || committed {
+			return
+		}
+		// A disconnected client must not leave the document in processing.
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		status := core.DocumentFailed
+		if doc.ChunkCount > 0 {
+			status = core.DocumentComplete
+		}
+		err = errors.Join(err, s.Store.UpdateDocumentStatus(cleanup, doc.ID, status, err.Error(), doc.ChunkCount))
+		if wroteVectors {
+			err = errors.Join(err, s.Vector.DeleteDocumentStrategy(cleanup, doc.ID, string(strategy)))
+		}
+	}()
+
+	if err = s.Store.UpdateDocumentStatus(ctx, doc.ID, core.DocumentProcessing, "", doc.ChunkCount); err != nil {
 		return core.Document{}, err
 	}
-	_ = s.Store.UpdateDocumentStatus(ctx, doc.ID, core.DocumentProcessing, "", 0)
-
 	text, err := ExtractText(ctx, doc.FilePath)
 	if err != nil {
-		_ = s.Store.UpdateDocumentStatus(ctx, doc.ID, core.DocumentFailed, err.Error(), 0)
 		return core.Document{}, err
 	}
 	chunks := Chunk(doc.ID, text, ChunkOptions{Strategy: strategy, Size: 220, Overlap: 40})
 	if len(chunks) == 0 {
-		err := core.InvalidInput("no chunks produced")
-		_ = s.Store.UpdateDocumentStatus(ctx, doc.ID, core.DocumentFailed, err.Error(), 0)
+		return core.Document{}, core.InvalidInput("no text to index")
+	}
+
+	if err = s.Vector.Ensure(ctx); err != nil {
 		return core.Document{}, err
 	}
-	inputs := make([]string, 0, len(chunks))
-	for _, chunk := range chunks {
-		inputs = append(inputs, chunk.Text)
+	// Clear orphaned batches from a previous incomplete attempt. Upload never
+	// calls process for a strategy already present in SQLite.
+	if err = s.Vector.DeleteDocumentStrategy(ctx, doc.ID, string(strategy)); err != nil {
+		return core.Document{}, err
+	}
+	const batchSize = 32
+	for start := 0; start < len(chunks); start += batchSize {
+		batch := chunks[start:min(start+batchSize, len(chunks))]
+		points, embedErr := s.embed(ctx, batch)
+		if embedErr != nil {
+			return core.Document{}, embedErr
+		}
+		wroteVectors = true
+		if err = s.Vector.Upsert(ctx, points); err != nil {
+			return core.Document{}, err
+		}
+	}
+	if err = s.Store.CommitChunks(ctx, doc.ID, chunks); err != nil {
+		return core.Document{}, err
+	}
+	committed = true
+	return s.Store.GetDocument(ctx, doc.ID)
+}
+
+func (s *Service) embed(ctx context.Context, chunks []core.Chunk) ([]vector.Point, error) {
+	inputs := make([]string, len(chunks))
+	for i, c := range chunks {
+		inputs[i] = c.Text
 	}
 	embeddings, err := s.Models.Embeddings(ctx, inputs)
 	if err != nil {
-		_ = s.Store.UpdateDocumentStatus(ctx, doc.ID, core.DocumentFailed, err.Error(), 0)
-		return core.Document{}, err
+		return nil, err
 	}
-	if err := s.Vector.Ensure(ctx); err != nil {
-		_ = s.Store.UpdateDocumentStatus(ctx, doc.ID, core.DocumentFailed, err.Error(), 0)
-		return core.Document{}, err
+	if len(embeddings) != len(inputs) {
+		return nil, fmt.Errorf("expected %d embeddings, received %d", len(inputs), len(embeddings))
 	}
-	points := make([]vector.Point, 0, len(chunks))
+	points := make([]vector.Point, len(chunks))
 	for i, chunk := range chunks {
-		points = append(points, vector.Point{
-			ID:     chunk.ID,
-			Vector: embeddings[i],
-			Payload: map[string]any{
-				"chunk_id":    chunk.ID,
-				"document_id": doc.ID,
-				"file_name":   doc.FileName,
-				"strategy":    string(chunk.Strategy),
-				"heading":     chunk.Heading,
-				"text":        chunk.Text,
-			},
-		})
+		points[i] = vector.Point{
+			ID: chunk.ID, Vector: embeddings[i],
+			Payload: map[string]any{"document_id": chunk.DocumentID, "strategy": string(chunk.Strategy)},
+		}
 	}
-	if err := s.Vector.DeleteDocumentStrategy(ctx, doc.ID, string(strategy)); err != nil {
-		_ = s.Store.UpdateDocumentStatus(ctx, doc.ID, core.DocumentFailed, err.Error(), 0)
-		return core.Document{}, err
-	}
-	if err := s.Vector.Upsert(ctx, points); err != nil {
-		_ = s.Store.UpdateDocumentStatus(ctx, doc.ID, core.DocumentFailed, err.Error(), len(chunks))
-		return core.Document{}, err
-	}
-	totalChunks, err := s.Store.ReplaceChunks(ctx, doc.ID, strategy, chunks)
+	return points, nil
+}
+
+func (s *Service) Delete(ctx context.Context, id string) error {
+	s.writer.Lock()
+	defer s.writer.Unlock()
+	doc, err := s.Store.GetDocument(ctx, id)
 	if err != nil {
-		_ = s.Vector.DeleteDocumentStrategy(ctx, doc.ID, string(strategy))
-		_ = s.Store.UpdateDocumentStatus(ctx, doc.ID, core.DocumentFailed, err.Error(), 0)
-		return core.Document{}, err
+		return err
 	}
-	if err := s.Store.UpdateDocumentStatus(ctx, doc.ID, core.DocumentComplete, "", totalChunks); err != nil {
-		return core.Document{}, err
+	if err = s.Vector.DeleteDocument(ctx, id); err != nil {
+		return err
 	}
-	return s.Store.GetDocument(ctx, doc.ID)
+	if err = os.Remove(doc.FilePath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return s.Store.DeleteDocument(ctx, id)
 }

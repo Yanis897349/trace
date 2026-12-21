@@ -29,17 +29,40 @@ const (
 	ChunkingSentence ChunkingStrategy = "sentence"
 )
 
+func (s ChunkingStrategy) Normalize() (ChunkingStrategy, error) {
+	switch s {
+	case "":
+		return ChunkingMarkdown, nil
+	case ChunkingMarkdown, ChunkingSentence, ChunkingFixed:
+		return s, nil
+	default:
+		return "", InvalidInput("strategy must be markdown, fixed, or sentence")
+	}
+}
+
+func NormalizeTopK(k int) (int, error) {
+	switch {
+	case k == 0:
+		return 5, nil
+	case k < 0 || k > 50:
+		return 0, InvalidInput("topK must be between 1 and 50")
+	default:
+		return k, nil
+	}
+}
+
 type Document struct {
-	ID           string         `json:"id"`
-	FileName     string         `json:"fileName"`
-	ContentType  string         `json:"contentType"`
-	FileHash     string         `json:"fileHash"`
-	FilePath     string         `json:"-"`
-	Status       DocumentStatus `json:"status"`
-	ErrorMessage string         `json:"errorMessage,omitempty"`
-	ChunkCount   int            `json:"chunkCount"`
-	CreatedAt    time.Time      `json:"createdAt"`
-	UpdatedAt    time.Time      `json:"updatedAt"`
+	ID           string             `json:"id"`
+	FileName     string             `json:"fileName"`
+	ContentType  string             `json:"contentType"`
+	FileHash     string             `json:"fileHash"`
+	FilePath     string             `json:"-"`
+	Status       DocumentStatus     `json:"status"`
+	ErrorMessage string             `json:"errorMessage,omitempty"`
+	ChunkCount   int                `json:"chunkCount"`
+	Strategies   []ChunkingStrategy `json:"strategies"`
+	CreatedAt    time.Time          `json:"createdAt"`
+	UpdatedAt    time.Time          `json:"updatedAt"`
 }
 
 type Chunk struct {

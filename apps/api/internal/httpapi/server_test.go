@@ -23,6 +23,26 @@ import (
 	"github.com/Yanis897349/trace/apps/api/internal/vector"
 )
 
+func testServer(t *testing.T, models provider.Client, vectors vector.Store) (http.Handler, string) {
+	t.Helper()
+	dir := t.TempDir()
+	repo, err := store.Open(context.Background(), "file:"+filepath.Join(dir, "trace.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { repo.Close() })
+
+	api := New(Dependencies{
+		Config: config.Config{DataDir: dir, ChatModel: "fake", EvalModel: "fake"},
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Store:  repo,
+		Models: models,
+		Vector: vectors,
+	})
+
+	return api, dir
+}
+
 func TestUploadListAndAsk(t *testing.T) {
 	testDocumentLifecycle(t, vector.NewMemory())
 }
@@ -64,20 +84,7 @@ func TestQdrantLifecycle(t *testing.T) {
 
 func testDocumentLifecycle(t *testing.T, vectors vector.Store) {
 	ctx := context.Background()
-	repo, err := store.Open(ctx, "file::memory:?cache=shared")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer repo.Close()
-
-	dir := t.TempDir()
-	api := New(Dependencies{
-		Config: config.Config{DataDir: dir, ChatModel: "fake", EvalModel: "fake"},
-		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Store:  repo,
-		Models: provider.Fake{Dimension: 32},
-		Vector: vectors,
-	})
+	api, dir := testServer(t, provider.Fake{Dimension: 32}, vectors)
 
 	upload := multipartBody(t, "file", "trace.md", []byte("# Trace\nTrace is a local-first RAG knowledge base."))
 	req := httptest.NewRequest(http.MethodPost, "/api/documents", upload.body)
@@ -156,21 +163,7 @@ func testDocumentLifecycle(t *testing.T, vectors vector.Store) {
 }
 
 func TestDeleteDocumentKeepsMetadataWhenVectorDeleteFails(t *testing.T) {
-	ctx := context.Background()
-	repo, err := store.Open(ctx, "file::memory:?cache=shared")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer repo.Close()
-
-	dir := t.TempDir()
-	api := New(Dependencies{
-		Config: config.Config{DataDir: dir, ChatModel: "fake", EvalModel: "fake"},
-		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Store:  repo,
-		Models: provider.Fake{Dimension: 32},
-		Vector: failingDeleteVector{Store: vector.NewMemory()},
-	})
+	api, _ := testServer(t, provider.Fake{Dimension: 32}, failingDeleteVector{Store: vector.NewMemory()})
 
 	upload := multipartBody(t, "file", "trace.md", []byte("# Trace\nTrace is a local-first RAG knowledge base."))
 	req := httptest.NewRequest(http.MethodPost, "/api/documents", upload.body)
@@ -238,8 +231,4 @@ type failingDeleteVector struct {
 
 func (f failingDeleteVector) DeleteDocument(context.Context, string) error {
 	return errors.New("vector delete failed")
-}
-
-func (f failingDeleteVector) DeleteDocumentStrategy(ctx context.Context, documentID string, strategy string) error {
-	return f.Store.DeleteDocumentStrategy(ctx, documentID, strategy)
 }

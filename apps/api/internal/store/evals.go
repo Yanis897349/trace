@@ -98,7 +98,7 @@ func (s *Store) ListEvalRuns(ctx context.Context) ([]core.EvalRun, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var runs []core.EvalRun
+	runs := []core.EvalRun{}
 	for rows.Next() {
 		run, err := scanEvalRun(rows)
 		if err != nil {

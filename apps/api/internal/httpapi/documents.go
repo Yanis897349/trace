@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"net/http"
-	"os"
 
 	"github.com/Yanis897349/trace/apps/api/internal/core"
 	"github.com/Yanis897349/trace/apps/api/internal/ingest"
@@ -58,20 +57,9 @@ func (s *Server) getDocument(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) deleteDocument(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	doc, err := s.store.GetDocument(r.Context(), id)
-	if err != nil {
+	if err := s.ingest.Delete(r.Context(), r.PathValue("id")); err != nil {
 		writeError(w, statusFor(err), err)
 		return
 	}
-	if err := s.ingest.Vector.DeleteDocument(r.Context(), id); err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
-	}
-	if err := s.store.DeleteDocument(r.Context(), id); err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
-	}
-	_ = os.Remove(doc.FilePath)
 	w.WriteHeader(http.StatusNoContent)
 }

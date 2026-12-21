@@ -96,7 +96,7 @@ func (q *Qdrant) Search(ctx context.Context, query []float32, opts SearchOptions
 	body := map[string]any{
 		"query":        query,
 		"limit":        opts.TopK,
-		"with_payload": true,
+		"with_payload": []string{"document_id", "strategy"},
 	}
 	if len(must) > 0 {
 		body["filter"] = map[string]any{"must": must}
