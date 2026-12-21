@@ -111,7 +111,11 @@ func (s *Service) process(ctx context.Context, doc core.Document, strategy core.
 		if doc.ChunkCount > 0 {
 			status = core.DocumentComplete
 		}
-		err = errors.Join(err, s.Store.UpdateDocumentStatus(cleanup, doc.ID, status, err.Error(), doc.ChunkCount))
+		message := "Indexing failed. Check the Trace API log and retry the upload."
+		if errors.Is(err, core.ErrInvalidInput) {
+			message = err.Error()
+		}
+		err = errors.Join(err, s.Store.UpdateDocumentStatus(cleanup, doc.ID, status, message, doc.ChunkCount))
 		if wroteVectors {
 			err = errors.Join(err, s.Vector.DeleteDocumentStrategy(cleanup, doc.ID, string(strategy)))
 		}
