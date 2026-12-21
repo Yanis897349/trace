@@ -38,6 +38,18 @@ func (s Service) Ask(ctx context.Context, req AskRequest) (core.QuestionRun, err
 		return core.QuestionRun{}, err
 	}
 
+	ready, err := s.Store.HasChunks(ctx, req.Strategy)
+	if err != nil {
+		return core.QuestionRun{}, err
+	}
+	if !ready {
+		// There is no evidence for this strategy. Keep the question local.
+		return s.Store.SaveQuestionRun(ctx, core.QuestionRun{
+			Question: req.Question, Answer: "not enough information", Citations: []core.Citation{},
+			Latency: core.LatencyBreakdown{TotalMs: elapsed(start)},
+		})
+	}
+
 	embeddingStart := time.Now()
 	embeddings, err := s.Models.Embeddings(ctx, []string{req.Question})
 	if err != nil {

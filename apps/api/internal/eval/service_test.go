@@ -97,6 +97,13 @@ func TestCanceledEvalPersistsFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	doc, err := db.CreateDocument(ctx, core.Document{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CommitChunks(ctx, doc.ID, []core.Chunk{{ID: "test", DocumentID: doc.ID, Strategy: core.ChunkingMarkdown}}); err != nil {
+		t.Fatal(err)
+	}
 	active, cancel := context.WithCancel(ctx)
 	defer cancel()
 	svc := Service{Store: db, RAG: rag.Service{Store: db, Vector: vector.NewMemory(), Models: cancelingModel{cancel: cancel}}}

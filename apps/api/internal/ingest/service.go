@@ -195,5 +195,8 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	if err = os.Remove(doc.FilePath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	return s.Store.DeleteDocument(ctx, id)
+	// After removing the source, complete the local delete even on disconnect.
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	return s.Store.DeleteDocument(cleanup, id)
 }

@@ -35,6 +35,12 @@ func (s *Store) CommitChunks(ctx context.Context, documentID string, chunks []co
 	return tx.Commit()
 }
 
+func (s *Store) HasChunks(ctx context.Context, strategy core.ChunkingStrategy) (bool, error) {
+	var found bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM chunks WHERE strategy=?)`, strategy).Scan(&found)
+	return found, err
+}
+
 func (s *Store) ListChunks(ctx context.Context, documentID string) ([]core.Chunk, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, document_id, strategy, ordinal, heading, text, token_count, created_at
 		FROM chunks WHERE document_id = ? ORDER BY strategy ASC, ordinal ASC`, documentID)

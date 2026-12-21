@@ -134,3 +134,13 @@ func TestInterruptedBatchLeavesPriorStrategyUsableAndCanRetry(t *testing.T) {
 		t.Fatalf("retry failed: %d %s", retry.Code, retry.Body.String())
 	}
 }
+
+func TestEmptyCorpusNeverCallsProvider(t *testing.T) {
+	api, _ := testServer(t, nil, nil)
+	res := httptest.NewRecorder()
+	api.ServeHTTP(res, httptest.NewRequest(http.MethodPost, "/api/questions", strings.NewReader(`{"question":"Private question"}`)))
+	var run core.QuestionRun
+	if err := json.Unmarshal(res.Body.Bytes(), &run); err != nil || res.Code != http.StatusOK || run.Answer != "not enough information" || run.Citations == nil || len(run.Citations) != 0 {
+		t.Errorf("empty query returned %d %s", res.Code, res.Body.String())
+	}
+}

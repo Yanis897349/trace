@@ -70,6 +70,7 @@ func markdownChunks(documentID, text string, opts ChunkOptions) []core.Chunk {
 	var section []string
 	flush := func() {
 		body := strings.TrimSpace(strings.Join(section, "\n"))
+		section = nil
 		if body == "" {
 			return
 		}
@@ -78,7 +79,6 @@ func markdownChunks(documentID, text string, opts ChunkOptions) []core.Chunk {
 			part.Ordinal = len(chunks)
 			chunks = append(chunks, part)
 		}
-		section = nil
 	}
 	for _, line := range lines {
 		trimmed := strings.TrimSpace(line)
