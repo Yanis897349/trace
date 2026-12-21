@@ -4,11 +4,15 @@
   "license": "MIT",
   "packageManager": "pnpm@10.34.10",
   "scripts": {
-    "dev": "pnpm --parallel --filter @trace/api --filter @trace/web dev",
+    "dev": "node --env-file-if-exists=.env scripts/dev.mjs",
     "test": "pnpm --recursive test",
     "lint": "pnpm --recursive lint",
     "typecheck": "pnpm --recursive typecheck",
-    "smoke": "pnpm lint && pnpm typecheck && pnpm test"
+    "smoke": "pnpm lint && pnpm typecheck && pnpm test",
+    "test:e2e": "pnpm --filter @trace/web test:e2e",
+    "check:api": "make check-api",
+    "check:web": "pnpm --filter @trace/web check && pnpm test:e2e",
+    "check": "pnpm check:api && pnpm check:web"
   },
   "devDependencies": {
     "typescript": "^5.7.3"
