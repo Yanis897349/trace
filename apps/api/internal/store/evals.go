@@ -77,14 +77,20 @@ func (s *Store) SaveEvalRun(ctx context.Context, run core.EvalRun) (core.EvalRun
 	if run.CreatedAt.IsZero() {
 		run.CreatedAt = ts
 	}
-	metrics, _ := json.Marshal(run.Metrics)
-	cases, _ := json.Marshal(run.Cases)
+	metrics, err := json.Marshal(run.Metrics)
+	if err != nil {
+		return run, err
+	}
+	cases, err := json.Marshal(run.Cases)
+	if err != nil {
+		return run, err
+	}
 	var completed *string
 	if run.CompletedAt != nil {
 		value := run.CompletedAt.Format(timeFormat)
 		completed = &value
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT OR REPLACE INTO eval_runs
+	_, err = s.db.ExecContext(ctx, `INSERT OR REPLACE INTO eval_runs
 		(id, dataset_id, strategy, top_k, status, metrics_json, cases_json, created_at, completed_at, created_by, updated_by)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'local', 'local')`,
 		run.ID, run.DatasetID, run.Strategy, run.TopK, run.Status, string(metrics), string(cases), run.CreatedAt.Format(timeFormat), completed)
@@ -92,8 +98,8 @@ func (s *Store) SaveEvalRun(ctx context.Context, run core.EvalRun) (core.EvalRun
 }
 
 func (s *Store) ListEvalRuns(ctx context.Context) ([]core.EvalRun, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, dataset_id, strategy, top_k, status, metrics_json, cases_json, created_at, completed_at
-		FROM eval_runs ORDER BY created_at DESC`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, dataset_id, strategy, top_k, status, metrics_json, '[]', created_at, completed_at
+		FROM eval_runs ORDER BY created_at DESC, rowid DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -131,7 +137,14 @@ func scanEvalRun(scanner interface {
 		t := parseTime(*completedAt)
 		run.CompletedAt = &t
 	}
-	_ = json.Unmarshal([]byte(metricsJSON), &run.Metrics)
-	_ = json.Unmarshal([]byte(casesJSON), &run.Cases)
+	if err := json.Unmarshal([]byte(metricsJSON), &run.Metrics); err != nil {
+		return run, err
+	}
+	if run.Metrics == nil {
+		run.Metrics = []core.EvalMetric{}
+	}
+	if err := json.Unmarshal([]byte(casesJSON), &run.Cases); err != nil {
+		return run, err
+	}
 	return run, nil
 }

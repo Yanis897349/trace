@@ -122,12 +122,13 @@ type EvalMetric struct {
 }
 
 type EvalRunCase struct {
-	CaseID       string           `json:"caseId"`
-	QuestionRun  QuestionRun      `json:"questionRun"`
-	PrecisionAtK float64          `json:"precisionAtK"`
-	Faithfulness float64          `json:"faithfulness"`
-	Hallucinated bool             `json:"hallucinated"`
-	Latency      LatencyBreakdown `json:"latency"`
+	CaseID             string           `json:"caseId"`
+	QuestionRun        QuestionRun      `json:"questionRun"`
+	PrecisionAtK       *float64         `json:"precisionAtK"`
+	Faithfulness       *float64         `json:"faithfulness"`
+	FaithfulnessSource string           `json:"faithfulnessSource,omitempty"`
+	Hallucinated       bool             `json:"hallucinated"`
+	Latency            LatencyBreakdown `json:"latency"`
 }
 
 type EvalRun struct {
