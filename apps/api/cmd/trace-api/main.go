@@ -35,7 +35,7 @@ func main() {
 		APIKey:         cfg.LLMAPIKey,
 		ChatModel:      cfg.ChatModel,
 		EmbeddingModel: cfg.EmbeddingModel,
-		HTTPClient:     http.DefaultClient,
+		EmbeddingDim:   cfg.EmbeddingDim,
 	})
 
 	qdrant := vector.NewQdrant(vector.QdrantConfig{
