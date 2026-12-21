@@ -6,7 +6,7 @@ Ask questions about local documents, inspect the retrieved passages, and check w
 
 ## Run locally
 
-Use Go 1.26, Node 22.13+ and the pnpm version in [package.json](package.json). Start Docker and Ollama. For PDFs, install Poppler's `pdftotext`.
+Use [Go 1.26.12 or later](apps/api/go.mod), Node 22.13+ and the pnpm version in [package.json](package.json). Start Docker and Ollama. For PDFs, install Poppler's `pdftotext`.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -37,6 +37,6 @@ pnpm --filter @trace/web exec playwright install chromium
 pnpm check
 ```
 
-This runs Go formatting, vet and race tests, web lint, type checks, unit tests, a production build and two browser flows. No model or API key is required. [CI](.github/workflows/ci.yml) also runs the document lifecycle against Qdrant.
+This runs Go formatting, module checks, vet and race tests, web lint, type checks, unit tests, a production build and two browser flows. No model or API key is required. [CI](.github/workflows/ci.yml) also runs the document lifecycle against Qdrant.
 
 [MIT license](LICENSE)

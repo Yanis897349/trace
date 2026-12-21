@@ -21,4 +21,6 @@ Install with `pnpm install --frozen-lockfile`. Use the root commands below. The 
 
 Install Chromium once with `pnpm --filter @trace/web exec playwright install chromium`. Run `pnpm check` and `git diff --check`. The browser test owns port 3100 and starts a fresh Go API per viewport.
 
+Both CI jobs read the Go version from [go.mod](apps/api/go.mod). After a Go or dependency update, run `(cd apps/api && govulncheck ./...)` and `pnpm audit` from the root.
+
 For adapter changes, start Qdrant with `docker compose up -d --wait qdrant` and run `TRACE_TEST_QDRANT_URL=http://127.0.0.1:6333 make check-api`. The integration test creates and removes a unique collection. Report any skipped external checks and changes to stored data.
