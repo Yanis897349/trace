@@ -1,6 +1,7 @@
 package eval
 
 import (
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -31,8 +32,12 @@ func isAbstention(answer string) bool {
 
 // HeuristicFaithfulness is a lexical fallback. It cannot establish entailment.
 func HeuristicFaithfulness(answer string, citations []core.Citation) float64 {
-	for _, c := range citations {
+	for i, c := range citations {
+		answer = strings.ReplaceAll(answer, "["+strconv.Itoa(i+1)+"]", "")
 		answer = strings.ReplaceAll(answer, "["+c.ChunkID+"]", "")
+		if c.FileName != "" {
+			answer = strings.ReplaceAll(answer, c.FileName, "")
+		}
 	}
 	evidence := set(meaningfulWords(joinCitationText(citations)))
 	words := set(meaningfulWords(answer))
