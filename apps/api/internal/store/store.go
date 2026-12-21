@@ -22,7 +22,7 @@ func Open(ctx context.Context, dsn string) (*Store, error) {
 	if strings.HasPrefix(dsn, "file:") {
 		path := strings.TrimPrefix(strings.Split(dsn, "?")[0], "file:")
 		if path != "" && path != ":memory:" {
-			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 				return nil, err
 			}
 		}
@@ -46,6 +46,7 @@ func (s *Store) Close() error {
 
 func (s *Store) migrate(ctx context.Context) error {
 	stmts := []string{
+		`PRAGMA foreign_keys=ON`,
 		`CREATE TABLE IF NOT EXISTS documents (
 			id TEXT PRIMARY KEY,
 			file_name TEXT NOT NULL,
@@ -166,8 +167,12 @@ func scanDocument(scanner interface {
 	Scan(dest ...any) error
 }) (core.Document, error) {
 	var d core.Document
-	var createdAt, updatedAt string
-	err := scanner.Scan(&d.ID, &d.FileName, &d.ContentType, &d.FileHash, &d.FilePath, &d.Status, &d.ErrorMessage, &d.ChunkCount, &createdAt, &updatedAt)
+	var createdAt, updatedAt, strategies string
+	err := scanner.Scan(&d.ID, &d.FileName, &d.ContentType, &d.FileHash, &d.FilePath, &d.Status, &d.ErrorMessage, &d.ChunkCount, &createdAt, &updatedAt, &strategies)
+	d.Strategies = []core.ChunkingStrategy{}
+	for _, strategy := range splitCSV(strategies) {
+		d.Strategies = append(d.Strategies, core.ChunkingStrategy(strategy))
+	}
 	d.CreatedAt = parseTime(createdAt)
 	d.UpdatedAt = parseTime(updatedAt)
 	return d, err

@@ -3,8 +3,11 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"strings"
 
 	"github.com/Yanis897349/trace/apps/api/internal/config"
 	"github.com/Yanis897349/trace/apps/api/internal/core"
@@ -25,7 +28,6 @@ type Dependencies struct {
 }
 
 type Server struct {
-	cfg    config.Config
 	logger *slog.Logger
 	store  *store.Store
 	ingest ingest.Service
@@ -35,7 +37,6 @@ type Server struct {
 
 func New(deps Dependencies) http.Handler {
 	s := &Server{
-		cfg:    deps.Config,
 		logger: deps.Logger,
 		store:  deps.Store,
 	}
@@ -54,7 +55,7 @@ func New(deps Dependencies) http.Handler {
 	mux.HandleFunc("POST /api/evals/runs", s.runEval)
 	mux.HandleFunc("GET /api/evals/runs", s.listEvalRuns)
 	mux.HandleFunc("GET /api/evals/runs/{id}", s.getEvalRun)
-	return recoverer(cors(mux))
+	return recoverer(localAccess(deps.Config, mux))
 }
 
 func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
@@ -67,14 +68,33 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 	_ = json.NewEncoder(w).Encode(payload)
 }
 
-func readJSON(r *http.Request, dst any) error {
+func readJSON(w http.ResponseWriter, r *http.Request, dst any) error {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
-	return decoder.Decode(dst)
+	if err := decoder.Decode(dst); err != nil {
+		return err
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		if err != nil {
+			return err
+		}
+		return core.InvalidInput("expected one JSON value")
+	}
+	return nil
 }
 
-func writeError(w http.ResponseWriter, status int, err error) {
-	writeJSON(w, status, map[string]string{"error": err.Error()})
+func (s *Server) writeError(w http.ResponseWriter, status int, err error) {
+	var large *http.MaxBytesError
+	if errors.As(err, &large) {
+		status = http.StatusRequestEntityTooLarge
+	}
+	message := err.Error()
+	if status >= 500 {
+		s.logger.Error("request failed", "error", err)
+		message = "Request failed. Check the Trace API log."
+	}
+	writeJSON(w, status, map[string]string{"error": message})
 }
 
 func statusFor(err error) int {
@@ -87,11 +107,36 @@ func statusFor(err error) int {
 	return http.StatusInternalServerError
 }
 
-func cors(next http.Handler) http.Handler {
+func localAccess(cfg config.Config, next http.Handler) http.Handler {
+	bind, _, _ := net.SplitHostPort(cfg.HTTPAddr)
+	ip := net.ParseIP(bind)
+	loopback := bind == "localhost" || ip.IsLoopback()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
-		w.Header().Set("Access-Control-Allow-Methods", "GET,POST,DELETE,OPTIONS")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Add("Vary", "Origin")
+		if loopback {
+			host, _, err := net.SplitHostPort(r.Host)
+			if err != nil {
+				host = strings.Trim(r.Host, "[]")
+			}
+			if host != "localhost" && !net.ParseIP(host).IsLoopback() {
+				http.Error(w, "invalid host", http.StatusForbidden)
+				return
+			}
+		}
+		if origin := r.Header.Get("Origin"); origin != "" {
+			allowed := origin == cfg.WebOrigin
+			if cfg.WebOrigin == "" {
+				allowed = origin == "http://localhost:3000" || origin == "http://127.0.0.1:3000"
+			}
+			if !allowed {
+				http.Error(w, "origin not allowed", http.StatusForbidden)
+				return
+			}
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+			w.Header().Set("Access-Control-Allow-Methods", "GET,POST,DELETE,OPTIONS")
+		}
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return

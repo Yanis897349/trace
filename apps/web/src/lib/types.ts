@@ -9,6 +9,7 @@ export type TraceDocument = {
   status: DocumentStatus;
   errorMessage?: string;
   chunkCount: number;
+  strategies: ChunkingStrategy[];
   createdAt: string;
   updatedAt: string;
 };
@@ -69,6 +70,7 @@ export type EvalRun = {
   topK: number;
   status: string;
   metrics: EvalMetric[];
+  cases?: { questionRun: QuestionRun }[];
   createdAt: string;
   completedAt?: string;
 };

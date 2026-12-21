@@ -21,29 +21,29 @@ func (s *Store) CreateDocument(ctx context.Context, d core.Document) (core.Docum
 	return d, wrap("create document", err)
 }
 
+const documentColumns = `id, file_name, content_type, file_hash, file_path, status, error_message, chunk_count, created_at, updated_at,
+    COALESCE((SELECT group_concat(DISTINCT strategy) FROM chunks WHERE document_id = documents.id), '')`
+
 func (s *Store) FindDocumentByHash(ctx context.Context, hash string) (core.Document, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT id, file_name, content_type, file_hash, file_path, status, error_message, chunk_count, created_at, updated_at
-		FROM documents WHERE file_hash = ?`, hash)
+	row := s.db.QueryRowContext(ctx, `SELECT `+documentColumns+` FROM documents WHERE file_hash = ?`, hash)
 	d, err := scanDocument(row)
 	return d, normalizeErr(err)
 }
 
 func (s *Store) GetDocument(ctx context.Context, id string) (core.Document, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT id, file_name, content_type, file_hash, file_path, status, error_message, chunk_count, created_at, updated_at
-		FROM documents WHERE id = ?`, id)
+	row := s.db.QueryRowContext(ctx, `SELECT `+documentColumns+` FROM documents WHERE id = ?`, id)
 	d, err := scanDocument(row)
 	return d, normalizeErr(err)
 }
 
 func (s *Store) ListDocuments(ctx context.Context) ([]core.Document, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, file_name, content_type, file_hash, file_path, status, error_message, chunk_count, created_at, updated_at
-		FROM documents ORDER BY created_at DESC`)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+documentColumns+` FROM documents ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, wrap("list documents", err)
 	}
 	defer rows.Close()
 
-	var docs []core.Document
+	docs := []core.Document{}
 	for rows.Next() {
 		d, err := scanDocument(rows)
 		if err != nil {

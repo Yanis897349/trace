@@ -1,17 +1,16 @@
-.PHONY: dev api web test smoke
+.PHONY: dev api web test smoke check check-api
 
-dev:
-	pnpm dev
+dev test smoke check:
+	pnpm $@
 
 api:
-	cd apps/api && go run ./cmd/trace-api
+	pnpm --filter @trace/api dev
 
 web:
 	pnpm --filter @trace/web dev
 
-test:
-	cd apps/api && go test ./...
-	pnpm test
-
-smoke:
-	pnpm smoke
+check-api:
+	@cd apps/api && files="$$(gofmt -l cmd internal integration)" && \
+		if [ -n "$$files" ]; then echo "Run gofmt on these files"; echo "$$files"; exit 1; fi
+	cd apps/api && go vet ./...
+	cd apps/api && go test -race -count=1 ./...

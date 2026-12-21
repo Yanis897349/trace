@@ -29,17 +29,40 @@ const (
 	ChunkingSentence ChunkingStrategy = "sentence"
 )
 
+func (s ChunkingStrategy) Normalize() (ChunkingStrategy, error) {
+	switch s {
+	case "":
+		return ChunkingMarkdown, nil
+	case ChunkingMarkdown, ChunkingSentence, ChunkingFixed:
+		return s, nil
+	default:
+		return "", InvalidInput("strategy must be markdown, fixed, or sentence")
+	}
+}
+
+func NormalizeTopK(k int) (int, error) {
+	switch {
+	case k == 0:
+		return 5, nil
+	case k < 0 || k > 50:
+		return 0, InvalidInput("topK must be between 1 and 50")
+	default:
+		return k, nil
+	}
+}
+
 type Document struct {
-	ID           string         `json:"id"`
-	FileName     string         `json:"fileName"`
-	ContentType  string         `json:"contentType"`
-	FileHash     string         `json:"fileHash"`
-	FilePath     string         `json:"-"`
-	Status       DocumentStatus `json:"status"`
-	ErrorMessage string         `json:"errorMessage,omitempty"`
-	ChunkCount   int            `json:"chunkCount"`
-	CreatedAt    time.Time      `json:"createdAt"`
-	UpdatedAt    time.Time      `json:"updatedAt"`
+	ID           string             `json:"id"`
+	FileName     string             `json:"fileName"`
+	ContentType  string             `json:"contentType"`
+	FileHash     string             `json:"fileHash"`
+	FilePath     string             `json:"-"`
+	Status       DocumentStatus     `json:"status"`
+	ErrorMessage string             `json:"errorMessage,omitempty"`
+	ChunkCount   int                `json:"chunkCount"`
+	Strategies   []ChunkingStrategy `json:"strategies"`
+	CreatedAt    time.Time          `json:"createdAt"`
+	UpdatedAt    time.Time          `json:"updatedAt"`
 }
 
 type Chunk struct {
@@ -99,12 +122,13 @@ type EvalMetric struct {
 }
 
 type EvalRunCase struct {
-	CaseID       string           `json:"caseId"`
-	QuestionRun  QuestionRun      `json:"questionRun"`
-	PrecisionAtK float64          `json:"precisionAtK"`
-	Faithfulness float64          `json:"faithfulness"`
-	Hallucinated bool             `json:"hallucinated"`
-	Latency      LatencyBreakdown `json:"latency"`
+	CaseID             string           `json:"caseId"`
+	QuestionRun        QuestionRun      `json:"questionRun"`
+	PrecisionAtK       *float64         `json:"precisionAtK"`
+	Faithfulness       *float64         `json:"faithfulness"`
+	FaithfulnessSource string           `json:"faithfulnessSource,omitempty"`
+	Hallucinated       bool             `json:"hallucinated"`
+	Latency            LatencyBreakdown `json:"latency"`
 }
 
 type EvalRun struct {

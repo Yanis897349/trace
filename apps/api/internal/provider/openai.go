@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
+	"time"
 )
 
 type OpenAIConfig struct {
@@ -14,6 +16,7 @@ type OpenAIConfig struct {
 	APIKey         string
 	ChatModel      string
 	EmbeddingModel string
+	EmbeddingDim   int
 	HTTPClient     *http.Client
 }
 
@@ -23,7 +26,7 @@ type OpenAICompatible struct {
 
 func NewOpenAICompatible(cfg OpenAIConfig) *OpenAICompatible {
 	if cfg.HTTPClient == nil {
-		cfg.HTTPClient = http.DefaultClient
+		cfg.HTTPClient = &http.Client{Timeout: 2 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	}
 	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
 	return &OpenAICompatible{cfg: cfg}
@@ -33,18 +36,25 @@ func (c *OpenAICompatible) Embeddings(ctx context.Context, input []string) ([][]
 	body := map[string]any{"model": c.cfg.EmbeddingModel, "input": input}
 	var response struct {
 		Data []struct {
+			Index     *int      `json:"index"`
 			Embedding []float32 `json:"embedding"`
 		} `json:"data"`
 	}
 	if err := c.do(ctx, "/embeddings", body, &response); err != nil {
 		return nil, err
 	}
-	out := make([][]float32, 0, len(response.Data))
-	for _, item := range response.Data {
-		out = append(out, item.Embedding)
+	if len(response.Data) != len(input) {
+		return nil, fmt.Errorf("embedding provider returned %d vectors for %d inputs", len(response.Data), len(input))
 	}
-	if len(out) != len(input) {
-		return nil, fmt.Errorf("embedding provider returned %d vectors for %d inputs", len(out), len(input))
+	out := make([][]float32, len(input))
+	for _, item := range response.Data {
+		if item.Index == nil || *item.Index < 0 || *item.Index >= len(out) || out[*item.Index] != nil {
+			return nil, fmt.Errorf("embedding provider returned invalid or duplicate input index")
+		}
+		if len(item.Embedding) == 0 || len(item.Embedding) != c.cfg.EmbeddingDim {
+			return nil, fmt.Errorf("embedding provider returned dimension %d, expected %d", len(item.Embedding), c.cfg.EmbeddingDim)
+		}
+		out[*item.Index] = item.Embedding
 	}
 	return out, nil
 }
@@ -66,8 +76,8 @@ func (c *OpenAICompatible) Chat(ctx context.Context, messages []Message, model s
 	if err := c.do(ctx, "/chat/completions", body, &response); err != nil {
 		return "", err
 	}
-	if len(response.Choices) == 0 {
-		return "", fmt.Errorf("chat provider returned no choices")
+	if len(response.Choices) == 0 || strings.TrimSpace(response.Choices[0].Message.Content) == "" {
+		return "", fmt.Errorf("chat provider returned no answer")
 	}
 	return strings.TrimSpace(response.Choices[0].Message.Content), nil
 }
@@ -93,5 +103,13 @@ func (c *OpenAICompatible) do(ctx context.Context, path string, body any, out an
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		return fmt.Errorf("provider %s returned %s", path, res.Status)
 	}
-	return json.NewDecoder(res.Body).Decode(out)
+	const limit = 16 << 20
+	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
+	if err != nil {
+		return err
+	}
+	if len(data) > limit {
+		return fmt.Errorf("provider response exceeds 16 MiB")
+	}
+	return json.Unmarshal(data, out)
 }

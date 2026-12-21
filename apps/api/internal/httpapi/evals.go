@@ -8,8 +8,8 @@ import (
 
 func (s *Server) createEvalDataset(w http.ResponseWriter, r *http.Request) {
 	var dataset core.EvalDataset
-	if err := readJSON(r, &dataset); err != nil {
-		writeError(w, http.StatusBadRequest, err)
+	if err := readJSON(w, r, &dataset); err != nil {
+		s.writeError(w, http.StatusBadRequest, err)
 		return
 	}
 	if dataset.Name == "" {
@@ -17,7 +17,7 @@ func (s *Server) createEvalDataset(w http.ResponseWriter, r *http.Request) {
 	}
 	created, err := s.eval.CreateDataset(r.Context(), dataset)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err)
+		s.writeError(w, statusFor(err), err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, created)
@@ -29,13 +29,13 @@ func (s *Server) runEval(w http.ResponseWriter, r *http.Request) {
 		Strategy  core.ChunkingStrategy `json:"strategy"`
 		TopK      int                   `json:"topK"`
 	}
-	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, err)
+	if err := readJSON(w, r, &req); err != nil {
+		s.writeError(w, http.StatusBadRequest, err)
 		return
 	}
 	run, err := s.eval.Run(r.Context(), req.DatasetID, req.Strategy, req.TopK)
 	if err != nil {
-		writeError(w, statusFor(err), err)
+		s.writeError(w, statusFor(err), err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, run)
@@ -44,7 +44,7 @@ func (s *Server) runEval(w http.ResponseWriter, r *http.Request) {
 func (s *Server) listEvalRuns(w http.ResponseWriter, r *http.Request) {
 	runs, err := s.eval.ListRuns(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
+		s.writeError(w, http.StatusInternalServerError, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"runs": runs})
@@ -53,7 +53,7 @@ func (s *Server) listEvalRuns(w http.ResponseWriter, r *http.Request) {
 func (s *Server) getEvalRun(w http.ResponseWriter, r *http.Request) {
 	run, err := s.eval.GetRun(r.Context(), r.PathValue("id"))
 	if err != nil {
-		writeError(w, statusFor(err), err)
+		s.writeError(w, statusFor(err), err)
 		return
 	}
 	writeJSON(w, http.StatusOK, run)

@@ -8,13 +8,13 @@ import (
 
 func (s *Server) askQuestion(w http.ResponseWriter, r *http.Request) {
 	var req rag.AskRequest
-	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, err)
+	if err := readJSON(w, r, &req); err != nil {
+		s.writeError(w, http.StatusBadRequest, err)
 		return
 	}
 	run, err := s.rag.Ask(r.Context(), req)
 	if err != nil {
-		writeError(w, statusFor(err), err)
+		s.writeError(w, statusFor(err), err)
 		return
 	}
 	writeJSON(w, http.StatusOK, run)

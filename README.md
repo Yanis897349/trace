@@ -1,81 +1,42 @@
 # Trace
 
-Trace is a local-first RAG knowledge base with evaluation. It ingests PDFs, Markdown, and text files, chunks them, embeds them, stores them in Qdrant, answers questions with citations, and measures whether retrieval and generation are improving.
+Ask questions about local documents, inspect the retrieved passages, and check whether an answer drew on the source you expected.
 
-## What it shows
+[How indexing works](apps/api/internal/ingest/service.go) · [Evaluation metrics](docs/evaluation.md) · [Development checks](AGENTS.md)
 
-- Document ingestion for PDF, Markdown, and text.
-- Configurable chunking strategies: fixed token windows, Markdown heading-aware chunks, and sentence windows with overlap.
-- OpenAI-compatible provider adapter with Ollama defaults and optional cloud providers.
-- Citation-first question answering with retrieved evidence and latency breakdowns.
-- Evaluation dashboard for retrieval precision, hallucination rate, faithfulness, latency, and chunking strategy comparison.
+## Run locally
 
-## Architecture
+Use Go 1.26, Node 22.13+ and the pnpm version in [package.json](package.json). Start Docker and Ollama. For PDFs, install Poppler's `pdftotext`.
 
-```mermaid
-flowchart LR
-  U["User"] --> W["Next.js workbench"]
-  W --> A["Go REST API"]
-  A --> S[("SQLite metadata")]
-  A --> F["Local uploads"]
-  A --> O["OpenAI-compatible model provider"]
-  A --> Q["Qdrant vector database"]
-  A --> E["Evaluation engine"]
-  E --> S
-  E --> O
-  E --> Q
-```
-
-## Local development
-
-1. Install Go, Node.js, pnpm, Docker, and Ollama.
-2. Copy `.env.example` to `.env`.
-3. Start Qdrant:
-
-```bash
-docker compose up -d qdrant
-```
-
-4. Pull local models:
-
-```bash
-ollama pull llama3.1:8b
+```sh
+pnpm install --frozen-lockfile
+docker compose up -d --wait qdrant
 ollama pull nomic-embed-text
-```
-
-5. Install dependencies and run the app:
-
-```bash
-pnpm install
+ollama pull llama3.1:8b
 pnpm dev
 ```
 
-The API runs on `http://localhost:8080`, the web app runs on `http://localhost:3000`.
+Open [the workbench](http://127.0.0.1:3000). The [API health check](http://127.0.0.1:8080/healthz) reports whether the HTTP server is up. Models and Qdrant are contacted on demand.
 
-## API surface
+1. Upload a Markdown file, a UTF-8 text file or a PDF with selectable text. Requests are limited to 50 MiB and extracted text to 8 MiB. Scans need OCR before upload.
+2. Ask a question with a known answer. Match each numbered reference to its passage. Top K limits the number of passages.
+3. Select an expected source and run an evaluation. To compare chunking strategies, switch strategies and upload the same bytes again. Trace keeps one file and a separate index per strategy.
 
-- `POST /api/documents` uploads a PDF, Markdown, or text file.
-- `GET /api/documents` lists documents and ingestion state.
-- `GET /api/documents/{id}` returns document detail and chunks.
-- `DELETE /api/documents/{id}` removes metadata and local upload records.
-- `POST /api/questions` answers with citations and latency metrics.
-- `POST /api/evals/datasets` creates an evaluation dataset.
-- `POST /api/evals/runs` runs evaluation cases.
-- `GET /api/evals/runs` lists evaluation runs.
-- `GET /api/evals/runs/{id}` returns run metrics and case results.
+`pnpm dev` reads an optional root `.env`. See [.env.example](.env.example). If you change embedding model, use a fresh data directory and collection together, then reindex. Existing vectors from another model are incompatible even when the dimensions match.
 
-## Evaluation Metrics
+## Data boundary
 
-- Retrieval precision@k: how many expected documents or chunks appear in top-k retrieval.
-- Hallucination rate: share of answers judged unsupported by retrieved context.
-- Faithfulness: support score from evidence-grounded grading.
-- Latency: retrieval, generation, and end-to-end timings.
-- Chunking strategy comparison: aggregate quality and speed grouped by strategy.
+Trace is a single-user application without authentication. Keep the web app, API and Qdrant on loopback. A remote model provider receives the text sent for embedding, questions, retrieved passages and grading prompts.
 
-## Scope notes
+By default, `apps/api/data/` holds uploads and SQLite history. Qdrant stores vectors, document IDs and strategies under `qdrant_storage/`. Older collections can contain full passages. Deleting a document removes its file, chunks and vectors. Saved questions and evaluations retain their answers and excerpts.
 
-Trace supports selectable-text PDFs. OCR for scanned documents is intentionally out of scope.
+## Verify a change
 
-## License
+```sh
+pnpm --filter @trace/web exec playwright install chromium
+pnpm check
+```
 
-MIT
+This runs Go formatting, vet and race tests, web lint, type checks, unit tests, a production build and two browser flows. No model or API key is required. [CI](.github/workflows/ci.yml) also runs the document lifecycle against Qdrant.
+
+[MIT license](LICENSE)
