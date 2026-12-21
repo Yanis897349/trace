@@ -42,7 +42,6 @@ func main() {
 		URL:        cfg.QdrantURL,
 		Collection: cfg.QdrantCollection,
 		Dimension:  cfg.EmbeddingDim,
-		HTTPClient: http.DefaultClient,
 	})
 
 	srv := httpapi.New(httpapi.Dependencies{
